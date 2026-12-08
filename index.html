@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>テキスト読み上げ</title>
+<meta name="theme-color" content="#15181c">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="読み上げ">
+<meta name="claude:search" content="貼り付けた文章をブラウザの音声合成で読み上げるシンプルなツール。声・速さ・高さを選び、再生・一時停止・停止ができ、読んでいる文に蛍光ペン風のマーカーが付く。白い紙に黄色いマーカーのような見た目。テキスト読み上げ、TTS、音読アプリ。">
+<style>
+/* VOICE: 静かで実用的な道具
+   IDEA: 蛍光ペンで今読んでいる一文をなぞる紙の原稿
+   PICTURE: 原稿カードそのもの。読んでいる文に黄色マーカー
+   COLOUR and TYPE: 白い紙・墨色・マーカー黄 #ffd84a / 端末の標準ゴシック
+   LAYOUT: 上に原稿、下に大きな再生ボタンと設定 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ef,#121417);--paper:light-dark(#fff,#1c1f24);--ink:light-dark(#15181c,#eceae4);--mute:light-dark(#5d636b,#9aa0a8);--line:light-dark(#dcdad3,#2e333a);--hl:#ffd84a;--hlink:#15181c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+.wrap{max-width:760px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,14px) 48px}
+h1{font-size:32px;line-height:1.05;margin:0 0 16px;font-weight:700}
+button,select,textarea{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>テキスト読み上げ</h1>
+
+<style>
+.paper{background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 0 var(--line),0 10px 30px -18px rgba(0,0,0,.35);overflow:hidden}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute)}
+.bar button{min-height:40px;padding:0 12px;border:0;background:none;border-radius:8px;cursor:pointer;color:var(--mute)}
+.bar button:hover{background:var(--bg)}
+textarea{display:block;width:100%;min-height:260px;padding:16px;border:0;background:transparent;font-size:17px;line-height:1.85;resize:vertical}
+#view{min-height:260px;max-height:55vh;overflow-y:auto;padding:16px;font-size:17px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
+#view span{border-radius:4px;transition:background .2s}
+#view span.on{background:var(--hl);color:var(--hlink);box-shadow:0 0 0 2px var(--hl)}
+#view span.done{color:var(--mute)}
+[hidden]{display:none!important}
+</style>
+<div class="paper">
+  <div class="bar"><span id="count">0文字</span><span><button id="paste" type="button">貼り付け</button><button id="clear" type="button">クリア</button></span></div>
+  <textarea id="txt" placeholder="ここに読み上げたい文章を入力・貼り付け"></textarea>
+  <div id="view" hidden aria-live="off"></div>
+</div>
+
+<style>
+.ctrl{display:flex;gap:12px;align-items:center;margin:20px 0 8px}
+.play{flex:1;min-height:60px;border:0;border-radius:14px;background:var(--ink);color:var(--bg);font-size:19px;font-weight:700;cursor:pointer}
+.stop{min-width:96px;min-height:60px;border:1px solid var(--line);border-radius:14px;background:var(--paper);font-size:16px;cursor:pointer}
+.stop:disabled{opacity:.4;cursor:default}
+.msg{min-height:1.6em;font-size:14px;color:var(--mute);margin:0 0 12px}
+</style>
+<div class="ctrl">
+  <button class="play" id="play" type="button">▶ 読み上げ</button>
+  <button class="stop" id="stop" type="button" disabled>■ 停止</button>
+</div>
+<p class="msg" id="msg"></p>
+
+<style>
+.set{display:grid;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px}
+.set label{display:grid;gap:6px;font-size:14px;color:var(--mute)}
+.row{display:flex;justify-content:space-between;align-items:baseline}
+.row b{color:var(--ink);font-size:16px;white-space:nowrap}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+input[type=range]{width:100%;height:44px;accent-color:#c9a400}
+.presets{display:flex;gap:8px;flex-wrap:wrap}
+.chk{display:flex!important;gap:10px;align-items:center;min-height:44px;color:var(--ink)!important;font-size:15px!important}
+.chk input{width:22px;height:22px;margin:0;accent-color:#c9a400}
+.presets button{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--bg);cursor:pointer;font-size:14px}
+</style>
+<div class="set">
+  <label for="voice">声<select id="voice"></select></label>
+  <label for="rate"><span class="row">速さ<b id="rateV">1.0倍</b></span><input id="rate" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+  <div class="presets" aria-label="速さプリセット">
+    <button type="button" data-r="0.8">ゆっくり</button><button type="button" data-r="1">ふつう</button><button type="button" data-r="1.3">はやめ</button><button type="button" data-r="1.7">とても速い</button>
+  </div>
+  <label for="pitch"><span class="row">声の高さ<b id="pitchV">1.0</b></span><input id="pitch" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+  <label for="loop">くり返し<select id="loop"><option value="off">なし</option><option value="all">全文をくり返す</option><option value="one">1文ずつくり返す</option></select></label>
+  <label class="chk"><input type="checkbox" id="wake"> 再生中は画面を消さない</label>
+  <label class="chk"><input type="checkbox" id="bg" checked> バックグラウンド再生を試す（主にAndroid）</label>
+</div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S=window.speechSynthesis;
+const txt=$('txt'),view=$('view'),play=$('play'),stop=$('stop'),msg=$('msg'),vSel=$('voice'),rate=$('rate'),pitch=$('pitch');
+const loop=$('loop'),wake=$('wake'),bg=$('bg');
+let voices=[],parts=[],idx=0,state='idle',saved={},round=1,au=null,lock=null;
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+try{saved=JSON.parse(store.get('yomiage')||'{}')||{}}catch(e){saved={}}
+txt.value=saved.text||'こんにちは。これはテキスト読み上げアプリです。\n文章を貼り付けて、読み上げボタンを押してください。速さや声の高さも変えられます。';
+rate.value=saved.rate||1;pitch.value=saved.pitch||1;
+loop.value=saved.loop||'off';wake.checked=!!saved.wake;bg.checked=saved.bg!==false;
+const save=()=>store.set('yomiage',JSON.stringify({text:txt.value,rate:rate.value,pitch:pitch.value,voice:vSel.value,loop:loop.value,wake:wake.checked,bg:bg.checked}));
+
+/* バックグラウンド用：無音の音声を流し続けてページを生かす＋ロック画面操作 */
+function silentUrl(){
+  const n=8000,b=new ArrayBuffer(44+n),d=new DataView(b);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');d.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+  d.setUint32(24,8000,true);d.setUint32(28,8000,true);d.setUint16(32,1,true);d.setUint16(34,8,true);w(36,'data');d.setUint32(40,n,true);
+  for(let i=0;i<n;i++)d.setUint8(44+i,128);
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+}
+function setMeta(){
+  if(!('mediaSession' in navigator)||!bg.checked)return;
+  try{navigator.mediaSession.metadata=new MediaMetadata({title:'テキスト読み上げ',artist:(parts[idx]||'').trim().slice(0,40)})}catch(e){}
+}
+async function keepOn(){
+  if(bg.checked){
+    try{if(!au){au=new Audio(silentUrl());au.loop=true}au.play().catch(()=>{})}catch(e){}
+    if('mediaSession' in navigator){try{
+      navigator.mediaSession.setActionHandler('play',()=>{if(state==='pause')play.click()});
+      navigator.mediaSession.setActionHandler('pause',()=>{if(state==='play')play.click()});
+      navigator.mediaSession.setActionHandler('stop',()=>finish('停止しました。'));
+    }catch(e){}}
+    setMeta();
+  }
+  if(wake.checked&&'wakeLock' in navigator){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+}
+function keepOff(){
+  try{if(au)au.pause()}catch(e){}
+  if(lock){lock.release().catch(()=>{});lock=null}
+}
+
+function upd(){
+  $('count').textContent=txt.value.length+'文字';
+  $('rateV').textContent=(+rate.value).toFixed(1)+'倍';
+  $('pitchV').textContent=(+pitch.value).toFixed(1);
+}
+
+function loadVoices(){
+  voices=S?S.getVoices():[];
+  const ja=voices.filter(v=>/^ja/i.test(v.lang)),rest=voices.filter(v=>!/^ja/i.test(v.lang));
+  const list=ja.length?[...ja,...rest]:voices;
+  vSel.innerHTML='';
+  list.forEach(v=>{const o=document.createElement('option');o.value=v.voiceURI;o.textContent=v.name+' ('+v.lang+')';vSel.appendChild(o)});
+  if(saved.voice&&list.some(v=>v.voiceURI===saved.voice))vSel.value=saved.voice;
+  if(!list.length){const o=document.createElement('option');o.textContent='標準の声';vSel.appendChild(o)}
+}
+
+/* 文ごとに分割（長文の途切れ対策＋マーカー表示用） */
+function split(t){
+  const out=[];const re=/[^。！？!?．\.\n]*[。！？!?．\.]+|[^。！？!?．\.\n]+|\n+/g;let m;
+  while((m=re.exec(t))){out.push(m[0])}
+  return out;
+}
+
+function render(){
+  view.innerHTML='';
+  parts.forEach((p,i)=>{const s=document.createElement('span');s.textContent=p;s.dataset.i=i;view.appendChild(s)});
+}
+function mark(){
+  view.querySelectorAll('span').forEach(s=>{const i=+s.dataset.i;s.className=i===idx?'on':(i<idx?'done':'')});
+  const cur=view.querySelector('.on');if(cur)cur.scrollIntoView({block:'center',behavior:'smooth'});
+}
+
+function speakNext(){
+  while(idx<parts.length&&!parts[idx].trim())idx++;
+  if(idx>=parts.length){
+    if(loop.value==='all'&&parts.some(p=>p.trim())){idx=0;round++;msg.textContent='読み上げ中…（'+round+'回目）';speakNext();return}
+    finish('読み上げが終わりました。');return;
+  }
+  mark();setMeta();
+  const u=new SpeechSynthesisUtterance(parts[idx]);
+  const v=voices.find(x=>x.voiceURI===vSel.value);
+  if(v){u.voice=v;u.lang=v.lang}else u.lang='ja-JP';
+  u.rate=+rate.value;u.pitch=+pitch.value;
+  u.onend=()=>{if(state==='play'){if(loop.value!=='one')idx++;speakNext()}};
+  u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled'){finish('読み上げできませんでした（'+e.error+'）。')}};
+  S.speak(u);
+}
+
+function setBtns(){
+  play.textContent=state==='play'?'❚❚ 一時停止':(state==='pause'?'▶ 再開':'▶ 読み上げ');
+  stop.disabled=state==='idle';
+  txt.hidden=state!=='idle';view.hidden=state==='idle';
+}
+function finish(t){S.cancel();state='idle';idx=0;round=1;keepOff();setBtns();msg.textContent=t||''}
+
+play.addEventListener('click',()=>{
+  if(!S){msg.textContent='このブラウザは読み上げに対応していません。';return}
+  if(state==='idle'){
+    if(!txt.value.trim()){msg.textContent='文章を入力してください。';return}
+    parts=split(txt.value);idx=0;round=1;render();state='play';setBtns();msg.textContent='読み上げ中… 文をタップするとそこから読みます。';
+    keepOn();S.cancel();speakNext();
+  }else if(state==='play'){
+    state='pause';S.cancel();keepOff();setBtns();msg.textContent='一時停止中';
+  }else{
+    state='play';setBtns();msg.textContent='読み上げ中…';keepOn();speakNext();
+  }
+});
+/* 画面に戻ったとき：途切れていたら続きから再開、画面オン設定を掛け直し */
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||state!=='play')return;
+  if(wake.checked&&'wakeLock' in navigator&&!lock){navigator.wakeLock.request('screen').then(l=>lock=l).catch(()=>{})}
+  setTimeout(()=>{if(state==='play'&&!S.speaking&&!S.pending)speakNext()},300);
+});
+loop.addEventListener('change',()=>{round=1;save()});
+[wake,bg].forEach(el=>el.addEventListener('change',save));
+stop.addEventListener('click',()=>finish('停止しました。'));
+view.addEventListener('click',e=>{
+  const s=e.target.closest('span');if(!s)return;
+  idx=+s.dataset.i;state='play';setBtns();S.cancel();setTimeout(speakNext,50);
+});
+
+txt.addEventListener('input',()=>{upd();save()});
+[rate,pitch].forEach(el=>el.addEventListener('input',()=>{upd();save()}));
+vSel.addEventListener('change',save);
+document.querySelectorAll('[data-r]').forEach(b=>b.addEventListener('click',()=>{rate.value=b.dataset.r;upd();save()}));
+$('clear').addEventListener('click',()=>{finish('');txt.value='';upd();save();txt.focus()});
+$('paste').addEventListener('click',async()=>{
+  try{const t=await navigator.clipboard.readText();if(t){txt.value=t;upd();save()}}
+  catch(e){txt.focus();msg.textContent='長押しして「ペースト」で貼り付けてください。'}
+});
+
+if(S){loadVoices();if('onvoiceschanged' in S)S.onvoiceschanged=loadVoices}
+else msg.textContent='このブラウザは読み上げに対応していません。';
+upd();setBtns();
+}
+</script>
+<script>
+if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{})})}
+</script>
+</body>
+</html>
