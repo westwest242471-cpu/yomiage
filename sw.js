@@ -1,6 +1,6 @@
 // テキスト読み上げ Service Worker
 // 更新時は CACHE のバージョン番号を上げる
-const CACHE = 'yomiage-v4';
+const CACHE = 'yomiage-v5';
 const FILES = [
   './',
   './index.html',
