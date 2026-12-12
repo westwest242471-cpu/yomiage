@@ -57,12 +57,15 @@ textarea{display:block;width:100%;min-height:260px;padding:16px;border:0;backgro
 .stop{min-width:96px;min-height:60px;border:1px solid var(--line);border-radius:14px;background:var(--paper);font-size:16px;cursor:pointer}
 .stop:disabled{opacity:.4;cursor:default}
 .msg{min-height:1.6em;font-size:14px;color:var(--mute);margin:0 0 12px}
+.rbtn{display:block;width:100%;min-height:48px;margin:0 0 16px;border:1px dashed var(--line);border-radius:12px;background:transparent;font-size:15px;cursor:pointer}
+.rbtn:hover{background:var(--paper)}
 </style>
 <div class="ctrl">
   <button class="play" id="play" type="button">▶ 読み上げ</button>
   <button class="stop" id="stop" type="button" disabled>■ 停止</button>
 </div>
 <p class="msg" id="msg"></p>
+<button class="rbtn" id="reader" type="button">読み上げ用表示（Chromeの「このページを読み上げ」で聞く）</button>
 
 <style>
 .set{display:grid;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px}
@@ -96,6 +99,7 @@ const S=window.speechSynthesis;
 const txt=$('txt'),view=$('view'),play=$('play'),stop=$('stop'),msg=$('msg'),vSel=$('voice'),rate=$('rate'),pitch=$('pitch');
 const loop=$('loop'),wake=$('wake'),bg=$('bg');
 let voices=[],parts=[],idx=0,state='idle',saved={},round=1,au=null,lock=null;
+let retry=0;
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 try{saved=JSON.parse(store.get('yomiage')||'{}')||{}}catch(e){saved={}}
@@ -166,7 +170,7 @@ function mark(){
   const cur=view.querySelector('.on');if(cur)cur.scrollIntoView({block:'center',behavior:'smooth'});
 }
 
-function speakNext(){
+function speakNext(useDefault){
   while(idx<parts.length&&!parts[idx].trim())idx++;
   if(idx>=parts.length){
     if(loop.value==='all'&&parts.some(p=>p.trim())){idx=0;round++;msg.textContent='読み上げ中…（'+round+'回目）';speakNext();return}
@@ -175,10 +179,15 @@ function speakNext(){
   mark();setMeta();
   const u=new SpeechSynthesisUtterance(parts[idx]);
   const v=voices.find(x=>x.voiceURI===vSel.value);
-  if(v){u.voice=v;u.lang=v.lang}else u.lang='ja-JP';
+  if(v&&!useDefault){u.voice=v;u.lang=v.lang}else u.lang='ja-JP';
   u.rate=+rate.value;u.pitch=+pitch.value;
-  u.onend=()=>{if(state==='play'){if(loop.value!=='one')idx++;speakNext()}};
-  u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled'){finish('読み上げできませんでした（'+e.error+'）。')}};
+  u.onend=()=>{retry=0;if(state==='play'){if(loop.value!=='one')idx++;speakNext(useDefault)}};
+  /* 失敗したら：1回目は同じ声で再試行、2回目は端末標準の声で再試行 */
+  u.onerror=e=>{
+    if(e.error==='interrupted'||e.error==='canceled'||state!=='play')return;
+    if(retry<2){retry++;const def=retry===2;S.cancel();setTimeout(()=>{if(state==='play')speakNext(def)},400);return}
+    retry=0;finish('読み上げできませんでした（'+e.error+'）。Chromeを再起動するか、声を変えてみてください。');
+  };
   S.speak(u);
 }
 
@@ -193,7 +202,7 @@ play.addEventListener('click',()=>{
   if(!S){msg.textContent='このブラウザは読み上げに対応していません。';return}
   if(state==='idle'){
     if(!txt.value.trim()){msg.textContent='文章を入力してください。';return}
-    parts=split(txt.value);idx=0;round=1;render();state='play';setBtns();msg.textContent='読み上げ中… 文をタップするとそこから読みます。';
+    parts=split(txt.value);idx=0;round=1;retry=0;render();state='play';setBtns();msg.textContent='読み上げ中… 文をタップするとそこから読みます。';
     keepOn();S.cancel();speakNext();
   }else if(state==='play'){
     state='pause';S.cancel();keepOff();setBtns();msg.textContent='一時停止中';
@@ -207,6 +216,7 @@ document.addEventListener('visibilitychange',()=>{
   if(wake.checked&&'wakeLock' in navigator&&!lock){navigator.wakeLock.request('screen').then(l=>lock=l).catch(()=>{})}
   setTimeout(()=>{if(state==='play'&&!S.speaking&&!S.pending)speakNext()},300);
 });
+$('reader').addEventListener('click',()=>{save();finish('');location.href='./read.html'});
 loop.addEventListener('change',()=>{round=1;save()});
 [wake,bg].forEach(el=>el.addEventListener('change',save));
 stop.addEventListener('click',()=>finish('停止しました。'));
