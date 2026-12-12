@@ -57,15 +57,12 @@ textarea{display:block;width:100%;min-height:260px;padding:16px;border:0;backgro
 .stop{min-width:96px;min-height:60px;border:1px solid var(--line);border-radius:14px;background:var(--paper);font-size:16px;cursor:pointer}
 .stop:disabled{opacity:.4;cursor:default}
 .msg{min-height:1.6em;font-size:14px;color:var(--mute);margin:0 0 12px}
-.rbtn{display:block;width:100%;min-height:48px;margin:0 0 16px;border:1px dashed var(--line);border-radius:12px;background:transparent;font-size:15px;cursor:pointer}
-.rbtn:hover{background:var(--paper)}
 </style>
 <div class="ctrl">
   <button class="play" id="play" type="button">▶ 読み上げ</button>
   <button class="stop" id="stop" type="button" disabled>■ 停止</button>
 </div>
 <p class="msg" id="msg"></p>
-<button class="rbtn" id="reader" type="button">読み上げ用表示（Chromeの「このページを読み上げ」で聞く）</button>
 
 <style>
 .set{display:grid;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px}
@@ -216,7 +213,6 @@ document.addEventListener('visibilitychange',()=>{
   if(wake.checked&&'wakeLock' in navigator&&!lock){navigator.wakeLock.request('screen').then(l=>lock=l).catch(()=>{})}
   setTimeout(()=>{if(state==='play'&&!S.speaking&&!S.pending)speakNext()},300);
 });
-$('reader').addEventListener('click',()=>{save();finish('');location.href='./read.html'});
 loop.addEventListener('change',()=>{round=1;save()});
 [wake,bg].forEach(el=>el.addEventListener('change',save));
 stop.addEventListener('click',()=>finish('停止しました。'));

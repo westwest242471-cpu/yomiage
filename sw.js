@@ -1,10 +1,9 @@
 // テキスト読み上げ Service Worker
 // 更新時は CACHE のバージョン番号を上げる
-const CACHE = 'yomiage-v5';
+const CACHE = 'yomiage-v6';
 const FILES = [
   './',
   './index.html',
-  './read.html',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
